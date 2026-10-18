@@ -1,5 +1,39 @@
-<input
+<div class="upload-container">
+
+  <h2>מסמכים</h2>
+
+  <label class="upload-button" [class.disabled]="uploading()">
+    <mat-icon>upload_file</mat-icon>
+    <span>בחרי מסמך (PDF / TXT / DOCX)</span>
+    <input
       type="file"
-      (change)="upload($event)"
-    >
-    
+      accept=".pdf,.txt,.docx"
+      [disabled]="uploading()"
+      (change)="upload($event)">
+  </label>
+
+  @if (uploading()) {
+    <div class="progress">
+      <mat-progress-bar
+        [mode]="processing() ? 'indeterminate' : 'determinate'"
+        [value]="progress()">
+      </mat-progress-bar>
+      <span>{{ processing() ? 'מעבד ויוצר אינדקס...' : 'מעלה... ' + progress() + '%' }}</span>
+    </div>
+  }
+
+  @if (message()) {
+    <div class="message" [class.error]="isError()">{{ message() }}</div>
+  }
+
+  <h3>מסמכים שהועלו</h3>
+
+  <ul class="documents">
+    @for (doc of documents(); track doc) {
+      <li><mat-icon>description</mat-icon> {{ doc }}</li>
+    } @empty {
+      <li class="empty">אין מסמכים עדיין</li>
+    }
+  </ul>
+
+</div>

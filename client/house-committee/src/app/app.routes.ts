@@ -14,6 +14,9 @@ export const routes: Routes = [{
     path: 'ai-chat',
     component: AiChat
 },
+{path: 'documents',
+    loadComponent: () => import('../components/document-upload/document-upload')
+    .then(m => m.DocumentUpload)},
 {path: 'buildings', 
     loadComponent: () => import('../components/buildings/buildings')
     .then(m => m.Buildings)},

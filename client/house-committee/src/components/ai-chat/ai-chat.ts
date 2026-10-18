@@ -24,7 +24,6 @@ private chatService = inject(ChatService);
 
   @ViewChild('messagesContainer')
   messagesContainer!: ElementRef<HTMLDivElement>;
-messageView: ChatResponse | null = null;
   question = signal('');
 
   loading = signal(false);

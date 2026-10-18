@@ -1,20 +1,9 @@
-pip install llama-index
-pip install chromadb
-pip install google-generativeai
-pip install llama-index-llms-google-genai
-pip install llama-index-embeddings-google-genai
-pip install llama-index-vector-stores-chroma
-pip install llama-index-retrievers-bm25
-
-pip install pypdf
-pip install python-docx
-
-pip install fastapi
-pip install uvicorn
-pip install python-multipart
+﻿pip install fastapi uvicorn python-multipart
+pip install chromadb pypdf python-docx
+pip install llama-index-core llama-index-llms-openai llama-index-embeddings-openai llama-index-vector-stores-chroma
 
 הרצת פרויקט
 uvicorn main:app --reload
 
-שמירת קוד תחברות למודל של גמיני
-set GEMINI_API_KEY=your_key
+הגדרת מפתח OpenAI (PowerShell)
+$env:OPENAI_API_KEY="your_key"

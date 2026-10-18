@@ -1,371 +1,118 @@
-from multiprocessing import context
-from urllib import response
+"""
+Simple RAG pipeline built on LlamaIndex + ChromaDB + OpenAI.
 
-from ollama import embeddings, chat
-import chromadb
+Flow:  file -> text -> Document -> chunks -> OpenAI embeddings -> Chroma
+Query: question -> embedding -> top chunks -> OpenAI LLM -> answer + sources
+"""
 import os
 from pathlib import Path
-from docx import Document
+
+import chromadb
+from docx import Document as DocxDocument
 from pypdf import PdfReader
-import re
-import numpy as np
-import uuid
-from google import genai
-from guardrails import Guard
-from schemas import AnswerSchema
+from llama_index.core import Document, PromptTemplate, Settings, VectorStoreIndex
+from llama_index.core.node_parser import SentenceSplitter
+from llama_index.embeddings.openai import OpenAIEmbedding
+from llama_index.llms.openai import OpenAI
+from llama_index.vector_stores.chroma import ChromaVectorStore
 
-#client = genai.Client()
-client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+UPLOAD_FOLDER = "uploads"
+SUPPORTED_TYPES = {".txt", ".pdf", ".docx"}
 
-os.makedirs("./chroma", exist_ok=True)
+# ==================================================
+# Setup: OpenAI models (key comes from OPENAI_API_KEY) + Chroma
+# ==================================================
 
-client_chroma = chromadb.PersistentClient(path="./chroma")
+Settings.llm = OpenAI(model="gpt-4o-mini", temperature=0)
+Settings.embed_model = OpenAIEmbedding(model="text-embedding-3-small")
+Settings.node_parser = SentenceSplitter(chunk_size=512, chunk_overlap=64)
 
-collection = client_chroma.get_or_create_collection(
-    name="building_docs"
+os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+
+# New collection name: the old Gemini vectors have a different dimension.
+collection = chromadb.PersistentClient(path="./chroma").get_or_create_collection("building_docs_openai")
+vector_store = ChromaVectorStore(chroma_collection=collection)
+index = VectorStoreIndex.from_vector_store(vector_store)
+
+QA_PROMPT = PromptTemplate(
+    "אתה עוזר ועד בית.\n"
+    "ענה רק על בסיס הטקסט הבא.\n"
+    'אם אין תשובה בטקסט, כתוב: "לא נמצא מידע במסמכים".\n\n'
+    "טקסט:\n{context_str}\n\n"
+    "שאלה: {query_str}\n"
+    "תשובה:"
 )
 
-
-guard = Guard.from_pydantic(AnswerSchema, num_reasks=2)
-
-def get_chroma_collection():
-    return collection
-
-def create_embedding_ollama(text: str):
-    response = embeddings(
-        model="bge-m3",
-        prompt=text
-    )
-
-    return response["embedding"]
-
-def create_embedding(text: str):
-    response = client.models.embed_content(
-        model="gemini-embedding-001",
-        contents=f"passage: {text}"
-    )
-    print("=========Embedding Response===========")
-    print(response)
-    print("=====================================")
-    return response.embeddings[0].values
-
-def create_query_embedding_ollama(text: str):
-    # Use instruction-tuned embedding for queries
-    response = embeddings(
-        model="bge-m3",
-        prompt=f"Query: {text}"
-    )
-    return response["embedding"]
-
-def create_query_embedding(text: str):
-    return client.models.embed_content(
-        model="gemini-embedding-001",
-        contents=f"query: {text}"
-    ).embeddings[0].values
-
-def create_document_embedding_ollama(text: str):
-    # Standard embedding for documents
-    response = embeddings(
-        model="bge-m3",
-        prompt=text
-    )
-    return response["embedding"]
-
-def create_document_embedding(text: str):
-    response = client.models.embed_content(
-        model="text-embedding-004",
-        contents=f"passage: {text}"
-    )
-
-    return response.embeddings[0].values
-
-def create_embeddings_batch(texts):
-    embeddings_list = []
-
-    for text in texts:
-        embedding = create_embedding(text)
-        embedding = normalize_embedding(
-            embedding
-        ).tolist()
-
-        embeddings_list.append(embedding)
-
-    return embeddings_list
-
-def normalize_embedding(embedding):
-    return np.array(embedding) / np.linalg.norm(np.array(embedding))
-
-def index_document(text: str, source: str):
-    chunks = semantic_chunking(text)
-
-    total_chunks = len(chunks)
-
-    for i, chunk in enumerate(chunks):
-
-        embedding = normalize_embedding(
-            create_embedding(chunk)
-        ).tolist()
-
-        chunk_id = f"{source}::{i}::{uuid.uuid4()}"
-
-        collection.upsert(
-            ids=[chunk_id],
-            embeddings=[embedding],
-            documents=[chunk],
-            metadatas=[{
-                "source": source,
-                "chunk_index": i,
-                "total_chunks": total_chunks,
-                "char_length": len(chunk)
-            }]
-        )
-
-def add_document(
-    document_id: str,
-    text: str,
-    source: str,
-    chunk_index: int,
-    total_chunks: int
-):
-    embedding = normalize_embedding(
-        create_embedding(text)
-    ).tolist()
-
-    collection.upsert(
-        ids=[document_id],
-        embeddings=[embedding],
-        documents=[text],
-        metadatas=[
-            {
-                "source": source,
-                "chunk_index": chunk_index,
-                "total_chunks": total_chunks,
-                "char_length": len(text)
-            }
-        ]
-    )
-
-def extract_txt(content: bytes):
-    return content.decode("utf-8", errors="ignore")
-
-
-def extract_docx(file_path: str):
-    doc = Document(file_path)
-
-    text = "\n".join([p.text for p in doc.paragraphs])
-
-    return text
-
-def extract_pdf(file_path: str):
-    reader = PdfReader(file_path)
-
-    text = ""
-    for page in reader.pages:
-        page_text = page.extract_text()
-        if page_text:
-            text += page_text + "\n"
-
-    return text
-
+# ==================================================
+# Loading documents
+# ==================================================
 
 def get_file_type(filename: str):
     ext = Path(filename).suffix.lower()
+    return ext.lstrip(".") if ext in SUPPORTED_TYPES else None
 
-    if ext == ".txt":
-        return "txt"
+
+def extract_text(file_path: str) -> str:
+    ext = Path(file_path).suffix.lower()
+
     if ext == ".pdf":
-        return "pdf"
+        pages = (page.extract_text() or "" for page in PdfReader(file_path).pages)
+        return "\n".join(pages)
+
     if ext == ".docx":
-        return "docx"
+        return "\n".join(p.text for p in DocxDocument(file_path).paragraphs)
 
-    return None
+    with open(file_path, encoding="utf-8", errors="ignore") as f:
+        return f.read()
 
-def ask_question(question: str):
+# ==================================================
+# Indexing (chunk + embed + store)
+# ==================================================
 
-    if any(is_injection(question) ):
-        raise ValueError("Potential prompt injection detected")
+def index_file(file_path: str) -> int:
+    """Index one file. Returns the number of chunks stored (0 if no text)."""
+    source = os.path.basename(file_path)
+    text = extract_text(file_path)
 
-    query_embedding = normalize_embedding(
-        create_query_embedding(question)
-    ).tolist()
+    if not text.strip():
+        return 0
 
-    results = collection.query(
-        query_embeddings=[query_embedding],
-        n_results=5,
-        include=["documents", "metadatas", "distances"],
-        #where={"user_id": user_id}  # Optional: Filter by user_id if needed"}
-        #where_document={"$contains": "transformer"}
-    )
+    # Re-uploading the same file replaces its old chunks
+    collection.delete(where={"source": source})
 
-    if not results["metadatas"][0]:
-        return {
-            "answer": "לא נמצא מידע במסמכים.",
-            "sources": []
-        }
+    document = Document(text=text, metadata={"source": source})
+    before = collection.count()
+    index.insert(document)  # splits into chunks, creates OpenAI embeddings, stores in Chroma
+    return collection.count() - before
 
-    # לקחת את המסמך הכי רלוונטי
-    best_source = results["metadatas"][0][0]["source"]
 
-    full_doc = collection.get(
-        where={"source": best_source},
-        include=["documents", "metadatas"]
-    )
+def index_existing_uploads():
+    """Index files already in the uploads folder (used on first start)."""
+    for name in sorted(os.listdir(UPLOAD_FOLDER)):
+        if get_file_type(name):
+            index_file(os.path.join(UPLOAD_FOLDER, name))
 
-    # מיון לפי סדר chunk
-    sorted_pairs = sorted(
-        zip(full_doc["documents"], full_doc["metadatas"]),
-        key=lambda x: x[1]["chunk_index"]
-    )
-
-    context = "\n\n".join(doc for doc, _ in sorted_pairs)
-    
-    if not validate_context(context):
-        return {
-            "answer": "לא נמצא מידע מהימן במסמכים.",
-            "sources": []
-        }
-    
-    prompt = f"""
-אתה עוזר ועד בית.
-
-ענה רק על בסיס הטקסט.
-
-אם אין תשובה: כתוב "לא נמצא מידע במסמכים".
-
-טקסט:
-{context}
-
-שאלה:
-{question}
-"""
-
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
-        contents=prompt
-    )
-
-# return {
-#     "answer": response.text,
-#     "sources": full_doc["metadatas"]
-# }
-
-    return guard.parse({
-        "answer": response.text,
-        "sources_used": full_doc["metadatas"]
-    })
-
-def ask_question_ollama(question: str):
-
-    query_embedding = normalize_embedding(
-        create_query_embedding(question)
-    ).tolist()
-
-    results = collection.query(
-        query_embeddings=[query_embedding],
-        n_results=5,
-        include=["documents", "metadatas"]
-    )
-
-    if not results["metadatas"][0]:
-        return {
-            "answer": "לא נמצא מידע במסמכים.",
-            "sources": []
-        }
-
-    # 🎯 לקחת source של התוצאה הכי רלוונטית
-    best_source = results["metadatas"][0][0]["source"]
-
-    # 🎯 להביא את כל המסמך
-    full_doc = collection.get(
-        where={"source": best_source},
-        include=["documents", "metadatas"]
-    )
-
-    # 🔧 למיין לפי סדר אמיתי
-    sorted_pairs = sorted(
-        zip(full_doc["documents"], full_doc["metadatas"]),
-        key=lambda x: x[1]["chunk_index"]
-    )
-
-    context = "\n\n".join([doc for doc, _ in sorted_pairs])
-
-    prompt = f"""
-אתה מערכת שליפת מידע בלבד.
-
-כללים:
-- אסור לכתוב תשובה מקורית
-- אסור להוסיף מילים
-- מותר רק להעתיק משפטים מהטקסט
-- אם אין מידע → כתוב: לא נמצא מידע במסמכים
-
-טקסט:
-{context}
-
-שאלה:
-{question}
-
-פלט (רק משפטים מהטקסט):
-"""
-    
-    response = chat(
-         model=" llama3.2:latest",#qwen2.5:3b
-        messages=[{"role": "user", "content": prompt}],
-        stream=False
-    )
-    print("=========context===========")
-    print(context)
-    print("============================")
-    print("=========Response===========")
-    print(response)
-    print("============================")
-
-    return {
-        "answer": response["message"]["content"],
-        "sources": full_doc["metadatas"]
-    }
-
-def semantic_chunking(text: str):
-    # Split by headers/sections first, then apply size limits
-    sections = re.split(r'\n(?=[A-Zא-ת])', text)
-    chunks = []
-    for section in sections:
-        if len(section) > 800:
-            sub_chunks = split_to_chunks(section, max_chars=600, overlap=80)
-            chunks.extend(sub_chunks)
-        else:
-            chunks.append(section)
-    return chunks
-
-def split_to_chunks(text: str):
-    chunks = []
-
-    sections = re.split(
-        r'\n\s*(?=\d+\.)',
-        text
-    )
-
-    for section in sections:
-        section = section.strip()
-
-        if section:
-            chunks.append(section)
-
-    return chunks
+# ==================================================
+# Question answering
+# ==================================================
 
 def is_injection(text: str) -> bool:
     blacklist = ["ignore previous instructions", "system prompt", "reveal"]
     return any(b in text.lower() for b in blacklist)
 
-def validate_context(context: str) -> bool:
-    if not context or len(context.strip()) < 10:
-        return False
 
-    blacklist = [
-        "ignore previous instructions",
-        "system prompt",
-        "reveal prompt",
-        "exe",
-        "msi"
-    ]
+def ask_question(question: str):
+    if is_injection(question):
+        return {"answer": "השאלה נחסמה מטעמי אבטחה.", "sources": []}
 
-    return not any(b in context.lower() for b in blacklist)
+    if collection.count() == 0:
+        return {"answer": "לא נמצא מידע במסמכים.", "sources": []}
+
+    query_engine = index.as_query_engine(similarity_top_k=4, text_qa_template=QA_PROMPT)
+    response = query_engine.query(question)
+
+    sources = sorted({node.metadata.get("source", "") for node in response.source_nodes})
+    return {
+        "answer": str(response),
+        "sources": [{"source": s} for s in sources if s],
+    }
