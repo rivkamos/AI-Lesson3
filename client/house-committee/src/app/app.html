@@ -1,1 +1,116 @@
-<router-outlet />
+<header>
+  <strong
+    ><svg viewBox="0 0 40 40" aria-hidden="true">
+      <rect width="40" height="40" rx="13" fill="#126c60" />
+      <path
+        d="M9 30V15L20 8l11 7v15H9Zm8 0V20h6v10"
+        stroke="white"
+        stroke-width="2.5"
+        fill="none"
+        stroke-linejoin="round"
+      /></svg
+    >ביתא</strong
+  >
+  @if (user(); as u) {
+  <span class="place">{{u.address}}</span>
+  <button class="link" (click)="logout()">יציאה ↖</button>
+  } @else { <small>העוזר של ועד הבית</small> }
+</header>
+@if (!user()) {
+<main class="login">
+  <section class="art">
+    <div class="tag">✦ &nbsp; העוזר החכם של הבניין</div>
+    <h1>כל מה שקורה בבית,<br />בשאלה אחת.</h1>
+    <img src="houses.svg" alt="" />
+  </section>
+  <section class="credentials">
+    <h2>טוב שבאתם</h2>
+    <p>התחברו כדי לשאול על הבניין שלכם.</p>
+    <form (ngSubmit)="login()">
+      <label
+        >שם משתמש<input
+          name="username"
+          required
+          autocomplete="username"
+          dir="ltr"
+          [(ngModel)]="username"
+      /></label>
+      <label
+        >סיסמה<input
+          name="password"
+          required
+          type="password"
+          autocomplete="current-password"
+          dir="ltr"
+          [(ngModel)]="password"
+      /></label>
+      @if(error()){
+      <p role="alert">{{error()}}</p>
+      }
+      <button
+        class="primary"
+        [disabled]="busy() || !username.trim() || !password"
+      >
+        כניסה לצ׳אט ←
+      </button>
+    </form>
+    <div class="divider">כניסה מהירה להדגמה</div>
+    <div class="demo">
+      <button (click)="login('noam','Garden12')">
+        נועם <small>הגפן 12</small>
+      </button>
+      <button (click)="login('tal','Cedar8')">טל <small>הארז 8</small></button>
+    </div>
+  </section>
+</main>
+} @else {
+<main class="chat">
+  @if(!turns().length){
+  <section class="welcome">
+    <img src="houses.svg" alt="" />
+    <h2>שלום {{user()?.name}}, מה נבדוק היום?</h2>
+    <p>התשובות מבוססות על מסמכי ועד הבית שלכם.</p>
+    <div class="ideas">
+      @for (idea of ideas; track idea) {
+      <button (click)="ask(idea)">{{idea}} <b>↖</b></button>
+      }
+    </div>
+  </section>
+  } @else {
+  <div class="tools">
+    <strong>השיחה עם ביתא</strong
+    ><button class="link" [disabled]="busy()" (click)="clear()">
+      ＋ שיחה חדשה
+    </button>
+  </div>
+  <section class="history" aria-live="polite">
+    @for (turn of turns(); track turn) {
+    <div class="question">{{turn.question}}</div>
+    <article>
+      <strong>✦ ביתא</strong>
+      @if(turn.answer){
+      <div>{{turn.answer}}</div>
+      @if(turn.sources?.length){<small
+        >מקורות · {{turn.sources?.join(' · ')}}</small
+      >} } @else {<span>מחפשת במסמכי הבניין…</span>}
+    </article>
+    }
+    <div id="latest"></div>
+  </section>
+  }
+  <footer>
+    <form class="composer" (ngSubmit)="ask()">
+      <input
+        aria-label="שאלה"
+        name="question"
+        [(ngModel)]="draft"
+        placeholder="מה תרצו לדעת על הבניין?"
+        maxlength="600"
+        autocomplete="off"
+      />
+      <button aria-label="שליחה" [disabled]="!draft.trim() || busy()">↑</button>
+    </form>
+    <small>כל שאלה נענית בנפרד · מומלץ לאמת פרטים חשובים מול הוועד</small>
+  </footer>
+</main>
+}

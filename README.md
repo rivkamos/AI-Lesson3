@@ -1,37 +1,39 @@
-# Building Committee AI
+# ביתא | AI-Lesson3
 
-A student demo of a RAG (Retrieval-Augmented Generation) system for a building committee.
-Upload documents (PDF, TXT, DOCX) and ask the AI questions about them.
+הדגמת Angular 21 ו־FastAPI עם שני בניינים פיקטיביים. הממשק הבנוי מצורף ל־ZIP. מומלץ לחלץ לתיקייה נפרדת.
 
-- **Backend:** Python, FastAPI, LlamaIndex, ChromaDB, OpenAI (`gpt-4o-mini` + `text-embedding-3-small`)
-- **Frontend:** Angular 21 (`client/house-committee`)
-
-## Quick start (Windows PowerShell)
-
-Backend (from this folder):
+## הרצה מהירה ב־PowerShell עם Python 3.11 או 3.12
 
 ```powershell
-python -m venv venv
-.\venv\Scripts\Activate.ps1
-pip install fastapi uvicorn python-multipart
-pip install chromadb pypdf python-docx
-pip install llama-index-core llama-index-llms-openai llama-index-embeddings-openai llama-index-vector-stores-chroma
-$env:OPENAI_API_KEY = "your_key"
-uvicorn main:app --reload
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-demo.txt
+.\.venv\Scripts\python.exe -m uvicorn main:app
 ```
 
-Frontend (second window):
+פותחים http://127.0.0.1:8000 ובוחרים חשבון הדגמה. בלי מפתח, ארבעת הנושאים בתפריט מחזירים טקסט מקומי לפי מילות מפתח, ללא מודל. אפשר להפעיל גם דרך start-demo.cmd ב־Windows.
+
+## תרגיל לכיתה
+
+1. נכנסים בתור נועם בהגפן 12 (noam / Garden12) ושואלים ״כמה משלמים לוועד?״. התשובה היא 250 ₪.
+2. שואלים ״כמה משלמים לוועד בהארז 8?״. אין גישה למידע המבוקש.
+3. יוצאים ונכנסים בתור טל בהארז 8 (tal / Cedar8). אותה שאלה ראשונה מחזירה 180 ₪.
+4. משווים את קובצי תשלומים.txt בשתי התיקיות ומראים את בחירת האוסף ב־rag.py.
+
+## הפעלת RAG עם OpenAI
+
+עוצרים את השרת ומריצים באותו חלון עם OPENAI_API_KEY מוגדר במשתני הסביבה של השרת. אין לשמור מפתח בקוד. השאלות והטקסטים נשלחים ל־OpenAI והשימוש עשוי לעלות כסף.
 
 ```powershell
-cd client\house-committee
-npm install
-npm start
+.\.venv\Scripts\python.exe -m pip install -r requirements-rag.txt
+.\.venv\Scripts\python.exe -m uvicorn main:app
 ```
 
-Open http://localhost:4200 (API docs: http://localhost:8000/docs).
+בפנייה הראשונה לכל בניין LlamaIndex מחלק את הטקסט למקטעים, יוצר embeddings עם text-embedding-3-small ושומר אותם באוסף Chroma נפרד בזיכרון. בכל שאלה נשלפים עד שני מקטעים ומועברים ל־gpt-4o-mini. שמות המקורות מציינים מסמכים שנשלפו. אין זיכרון שיחה במודל. ניתן להוסיף מסמכי PDF, TXT, DOCX לתיקייה המתאימה תחת buildings ולהפעיל מחדש. תיקיית uploads הישנה אינה בשימוש.
 
-Never commit your API key. Uploaded files (`uploads/`) and the Chroma database (`chroma/`) are local only and ignored by Git.
+## פיתוח
 
-## Full instructions
+ב־client/house-committee מריצים npm ci ואז npm run build עם Node 22.12+ או 24. בגרסה מהמקור יש לבנות לפני ההרצה הראשונה. לפיתוח מול השרת אפשר להריץ npm start ולפתוח http://localhost:4200. בדיקות השרת משורש הפרויקט באמצעות python -m unittest.
 
-See [RUN_GUIDE.md](RUN_GUIDE.md) for the detailed setup, usage and troubleshooting guide.
+## גבולות ההדגמה
+
+החשבונות והסיסמאות פומביים לצורך מעבר מהיר בכיתה. אין להשתמש במידע אמיתי או לחשוף את השירות לאינטרנט. להפעלה אמיתית יש להחליף את חשבונות ההדגמה בספק זהויות, להסיר את הכניסה המהירה ולהשתמש ב־HTTPS. השרת עובד בתהליך יחיד. אסימון ההתחברות נשמר בזיכרון לשעה ומתבטל ביציאה. שיוך הבניין נקבע בשרת בלבד. סינון ניסוח השאלה אינו מושלם והמודל עלול לטעות, אך הוא מקבל מקטעים מאוסף הבניין שנבחר בשרת בלבד.

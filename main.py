@@ -1,83 +1,85 @@
 import os
-from contextlib import asynccontextmanager
+import secrets
+import time
+from pathlib import Path
+from threading import Lock
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, Field
 
-from rag import UPLOAD_FOLDER, ask_question, collection, get_file_type, index_existing_uploads, index_file
+import rag
 
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    # First run: index the documents already sitting in the uploads folder
-    if collection.count() == 0 and os.environ.get("OPENAI_API_KEY"):
-        index_existing_uploads()
-    yield
-
-
-app = FastAPI(
-    title="Building Committee AI",
-    description="RAG System for Building Management",
-    version="1.0.0",
-    lifespan=lifespan,
-)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+# Fictional classroom accounts only. No user-supplied building identifier.
+ACCOUNTS = {"noam": ("Garden12", "נועם", "garden"), "tal": ("Cedar8", "טל", "cedar")}
+sessions = {}
+lock = Lock()
+bearer = HTTPBearer(auto_error=False)
 
 
-class QuestionRequest(BaseModel):
-    question: str
+class Credentials(BaseModel):
+    username: str = Field(max_length=50)
+    password: str = Field(max_length=128)
+
+
+class Question(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    question: str = Field(min_length=1, max_length=600)
+
+
+@app.middleware("http")
+async def no_cache(request, call_next):
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.post("/api/login")
+def login(data: Credentials):
+    account = ACCOUNTS.get(data.username.strip().lower())
+    if not account or not secrets.compare_digest(data.password.encode(), account[0].encode()):
+        raise HTTPException(401)
+    _, name, building = account
+    token = secrets.token_urlsafe(32)
+    now = time.monotonic()
+    with lock:
+        for key in list(sessions):
+            if sessions[key][1] <= now:
+                del sessions[key]
+        sessions[token] = building, now + 3600
+    return dict(token=token, name=name, address=rag.ADDRESSES[building])
+
+
+def resident(auth: HTTPAuthorizationCredentials | None = Depends(bearer)):
+    token = auth.credentials if auth else ""
+    with lock:
+        building, expiry = sessions.get(token, (None, 0))
+        if expiry <= time.monotonic():
+            sessions.pop(token, None)
+            raise HTTPException(401)
+    return token, building
+
+
+@app.post("/api/logout")
+def logout(session=Depends(resident)):
+    with lock:
+        sessions.pop(session[0], None)
+    return {"ok": True}
+
+
+@app.post("/api/chat")
+def chat(data: Question, session=Depends(resident)):
+    try:
+        return rag.ask_question(session[1], data.question)
+    except Exception:
+        raise HTTPException(503, "Answer unavailable") from None
 
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "message": "Backend is running"}
+    return {"status": "ok"}
 
 
-@app.get("/api/documents")
-def list_documents():
-    return [name for name in sorted(os.listdir(UPLOAD_FOLDER)) if get_file_type(name)]
-
-
-@app.post("/api/documents/upload")
-async def upload_file(file: UploadFile = File(...)):
-    filename = os.path.basename(file.filename or "")
-
-    if not get_file_type(filename):
-        raise HTTPException(status_code=400, detail="Unsupported file type (use PDF, TXT or DOCX)")
-
-    # 1. save the file
-    file_path = os.path.join(UPLOAD_FOLDER, filename)
-    with open(file_path, "wb") as f:
-        f.write(await file.read())
-
-    # 2-6. extract text, split to chunks, create OpenAI embeddings, store in Chroma
-    try:
-        chunks = index_file(file_path)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Processing failed: {e}")
-
-    if chunks == 0:
-        raise HTTPException(status_code=400, detail="No text could be extracted from the file")
-
-    return {"success": True, "filename": filename, "chunks": chunks}
-
-
-@app.post("/api/chat")
-def chat(request: QuestionRequest):
-    try:
-        return ask_question(request.question)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.get("/")
-def root():
-    return {"application": "Building Committee AI", "version": "1.0.0", "status": "running"}
+app.mount("/", StaticFiles(directory=Path(__file__).parent / "client/house-committee/dist/house-committee/browser", html=True, check_dir=False))

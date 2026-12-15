@@ -1,0 +1,8 @@
+-r requirements-demo.txt
+chromadb
+python-docx
+pypdf
+llama-index-core
+llama-index-llms-openai
+llama-index-embeddings-openai
+llama-index-vector-stores-chroma
