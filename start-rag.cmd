@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-if not exist .venv\Scripts\python.exe python -m venv .venv
+call "%~dp0ensure-venv.cmd" || goto failedsetup
 .venv\Scripts\python.exe -m pip install -r requirements-rag.txt || goto end
 pushd client\house-committee
 call npm ci || goto failed
@@ -11,5 +11,9 @@ popd
 goto end
 :failed
 popd
+goto failedsetup
+:failedsetup
+pause
+exit /b 1
 :end
 pause
