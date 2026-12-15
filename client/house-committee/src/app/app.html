@@ -65,6 +65,18 @@
 </main>
 } @else {
 <main class="chat">
+  @if (user()?.admin) {
+    <section class="upload">
+      <div>
+        <strong>ניהול מסמכי הבניין</strong>
+        <small>PDF, DOCX, TXT · עד 5 MB</small>
+      </div>
+      <input hidden #picker type="file" accept=".txt,.pdf,.docx" (change)="upload(picker)">
+      <button [disabled]="busy()" (click)="picker.click()">{{ uploading() ? "בעיבוד…" : "＋ העלאת מסמך" }}</button>
+      <small class="notice">{{user()?.embeddings ? "הטקסט יישלח ל־OpenAI ליצירת embeddings." : "מצב מקומי · חיפוש לפי מילים ללא embeddings"}} המסמך יהיה זמין לדיירי הבניין.</small>
+      <div class="notice" role="status">{{uploadStatus()}}</div>
+    </section>
+  }
   @if(!turns().length){
   <section class="welcome">
     <img src="houses.svg" alt="" />
