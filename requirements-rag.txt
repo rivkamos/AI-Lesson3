@@ -1,7 +1,5 @@
 -r requirements-demo.txt
-chromadb
-python-docx
-pypdf
+chromadb>=1.1,<2
 llama-index-core
 llama-index-llms-openai
 llama-index-embeddings-openai

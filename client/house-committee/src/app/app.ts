@@ -2,6 +2,8 @@ import { Component, signal } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 
 interface Resident {
+  admin: boolean;
+  embeddings: boolean;
   token: string;
   name: string;
   address: string;
@@ -22,6 +24,64 @@ export class App {
   turns = signal<Turn[]>([]);
   busy = signal(false);
   error = signal("");
+  uploadStatus = signal("");
+  uploading = signal(false);
+  async upload(input: HTMLInputElement) {
+    const user = this.user();
+    const file = input.files?.[0];
+    input.value = "";
+    if (!user?.admin || !file || this.busy()) return;
+    if (file.size > 5 * 1024 * 1024) {
+      this.uploadStatus.set("גודל הקובץ מוגבל ל־5 MB");
+      return;
+    }
+    this.busy.set(true);
+    this.uploading.set(true);
+    this.uploadStatus.set(
+      user.embeddings
+        ? "קוראים את המסמך ויוצרים embeddings…"
+        : "קוראים את המסמך…",
+    );
+    const form = new FormData();
+    form.append("file", file);
+    try {
+      const response = await fetch("/api/documents/upload", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + user.token },
+        body: form,
+      });
+      const data = await response.json();
+      if (user !== this.user()) return;
+      if (response.status === 401) {
+        this.logout();
+        this.error.set("תוקף החיבור פג. יש להתחבר מחדש.");
+        return;
+      }
+      if (!response.ok) {
+        this.uploadStatus.set(
+          typeof data.detail === "string"
+            ? data.detail
+            : "לא ניתן להעלות את המסמך",
+        );
+        return;
+      }
+      this.uploadStatus.set(
+        data.filename +
+          (data.embeddings
+            ? " מוכן לשאלות. מספר המקטעים שנוספו לאינדקס: " + data.chunks
+            : " זמין לחיפוש מילולי בלבד. לא נוצרו embeddings."),
+      );
+    } catch {
+      if (user === this.user())
+        this.uploadStatus.set("החיבור נקטע. לא התקבל אישור לשמירת המסמך.");
+    } finally {
+      if (user === this.user()) {
+        this.busy.set(false);
+        this.uploading.set(false);
+      }
+    }
+  }
+
   username = "";
   password = "";
   draft = "";
@@ -74,6 +134,8 @@ export class App {
   logout() {
     const token = this.user()?.token;
     this.user.set(null);
+    this.uploadStatus.set("");
+    this.uploading.set(false);
     this.clear();
     this.busy.set(false);
     if (token) void this.post("logout", {}, token).catch(() => {});

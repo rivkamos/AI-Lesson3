@@ -330,3 +330,47 @@ article small {
     padding: 6px 0 12px;
   }
 }
+.upload {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  background: white;
+  border: 1px solid #d4e1dc;
+  border-radius: 18px;
+  padding: 14px;
+  margin-top: 12px;
+  font-size: 15px;
+}
+.upload input[hidden],
+.upload .notice:empty {
+  display: none;
+}
+.upload button {
+  font-size: 14px;
+  padding: 10px;
+  background: #e4f7ef;
+}
+.notice {
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.upload ~ .welcome img {
+  display: none;
+}
+@media (max-height: 740px), (max-width: 700px) {
+  .upload ~ .welcome {
+    padding: 12px 0;
+  }
+  .upload ~ .welcome p {
+    display: none;
+  }
+  .upload {
+    padding: 10px;
+    font-size: 14px;
+  }
+  .upload small {
+    font-size: 12px;
+  }
+}
